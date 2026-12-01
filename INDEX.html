@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>今天吃什麼？幸運美食轉盤</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Google Fonts 繁體中文圓體字型 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <!-- 引入 Canvas Confetti 彩帶特效庫 -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background: linear-gradient(135deg, #FFF7ED 0%, #FFEDD5 50%, #FEF3C7 100%);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* 轉盤外框光暈與立體陰影 */
+        .wheel-container {
+            position: relative;
+            filter: drop-shadow(0 20px 25px rgba(234, 88, 12, 0.22));
+        }
+
+        /* 頂部指針彈跳動畫 */
+        @keyframes pointerTick {
+            0% { transform: translateX(-50%) rotate(0deg); }
+            40% { transform: translateX(-50%) rotate(-24deg); }
+            100% { transform: translateX(-50%) rotate(0deg); }
+        }
+        .pointer-tick {
+            animation: pointerTick 0.12s cubic-bezier(0.25, 1, 0.5, 1);
+        }
+
+        /* 中央啟動按鈕立體質感 */
+        .spin-btn {
+            background: radial-gradient(circle at 30% 30%, #FF6B35, #EA580C);
+            box-shadow: 0 6px 0 #9A3412, 0 12px 20px rgba(0, 0, 0, 0.3);
+            transition: all 0.1s ease;
+        }
+        .spin-btn:hover:not(:disabled) {
+            transform: translate(-50%, -50%) scale(1.05);
+            background: radial-gradient(circle at 30% 30%, #FF7B47, #F97316);
+        }
+        .spin-btn:active:not(:disabled) {
+            transform: translate(-50%, -46%) scale(0.97);
+            box-shadow: 0 2px 0 #9A3412, 0 5px 10px rgba(0, 0, 0, 0.25);
+        }
+        .spin-btn:disabled {
+            filter: grayscale(0.3);
+            cursor: not-allowed;
+        }
+
+        /* 自訂捲軸樣式 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #FFF7ED;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #FDBA74;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #FB923C;
+        }
+
+        /* 彈出視窗動畫 */
+        @keyframes modalPop {
+            0% { opacity: 0; transform: scale(0.8) translateY(20px); }
+            70% { transform: scale(1.03) translateY(-2px); }
+            100% { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .modal-animate {
+            animation: modalPop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+    </style>
+</head>
+<body class="text-stone-800 antialiased selection:bg-orange-200 selection:text-orange-900">
+
+    <!-- 頂部導覽列 -->
+    <header class="w-full max-w-6xl mx-auto px-4 pt-6 pb-2 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 flex items-center justify-center text-white text-2xl shadow-md shadow-orange-200">
+                🍽️
+            </div>
+            <div>
+                <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-stone-800">
+                    今天<span class="text-orange-600">吃什麼</span>？
+                </h1>
+                <p class="text-xs sm:text-sm text-stone-500 font-medium">選擇困難症救星・轉出你的命定美食</p>
+            </div>
+        </div>
+
+        <!-- 音效開關按鈕 -->
+        <button id="soundToggleBtn" class="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white/90 hover:bg-white border border-orange-200/80 shadow-sm text-stone-700 font-bold text-sm transition active:scale-95" title="切換音效">
+            <span id="soundIcon" class="text-lg">🔊</span>
+            <span id="soundText" class="hidden sm:inline">音效開啟</span>
+        </button>
+    </header>
+
+    <!-- 主要內容區 -->
+    <main class="w-full max-w-6xl mx-auto px-4 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+        
+        <!-- 左側：轉盤舞台區 (佔 7 欄) -->
+        <section class="lg:col-span-7 flex flex-col items-center justify-center bg-white/75 backdrop-blur-md rounded-3xl p-5 sm:p-8 border border-white shadow-xl shadow-orange-900/5">
+            
+            <!-- 快速分類預設集膠囊按鈕 -->
+            <div class="w-full mb-5">
+                <div class="text-xs font-bold text-stone-400 uppercase tracking-wider mb-2 text-center sm:text-left">
+                    快速切換美食主題：
+                </div>
+                <div id="presetContainer" class="flex flex-wrap justify-center sm:justify-start gap-2">
+                    <!-- 由 JS 動態生成分類按鈕 -->
+                </div>
+            </div>
+
+            <!-- 轉盤畫布與指針容器 -->
+            <div id="wheelWrapper" class="wheel-container w-full max-w-[340px] sm:max-w-[430px] aspect-square my-2 flex items-center justify-center select-none">
+                <!-- 頂部紅色立體指針 -->
+                <div id="wheelPointer" class="absolute -top-4 left-1/2 -translate-x-1/2 z-20 pointer-events-none origin-top" style="width: 44px; height: 54px;">
+                    <svg viewBox="0 0 44 54" fill="none" xmlns="http://www.w3.org/2000/svg" class="w-full h-full drop-shadow-md">
+                        <path d="M22 52L4 18C4 8.05887 12.0589 0 22 0C31.9411 0 40 8.05887 40 18L22 52Z" fill="#EF4444"/>
+                        <path d="M22 52L22 0C31.9411 0 40 8.05887 40 18L22 52Z" fill="#DC2626"/>
+                        <circle cx="22" cy="16" r="7" fill="#FEF2F2"/>
+                        <circle cx="22" cy="16" r="4" fill="#F59E0B"/>
+                    </svg>
+                </div>
+
+                <!-- 轉盤 Canvas -->
+                <canvas id="wheelCanvas" class="w-full h-full rounded-full cursor-pointer"></canvas>
+
+                <!-- 中央開始旋轉按鈕 -->
+                <button id="spinBtn" class="spin-btn absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-20 h-20 sm:w-24 sm:h-24 rounded-full border-4 border-white text-white font-black text-lg sm:text-xl tracking-wider flex flex-col items-center justify-center leading-tight">
+                    <span>開轉</span>
+                    <span class="text-[10px] sm:text-xs font-medium opacity-90">SPIN</span>
+                </button>
+            </div>
+
+            <!-- 底部提示文字 -->
+            <div class="mt-4 text-center">
+                <p id="wheelStatusText" class="text-sm font-medium text-stone-500">
+                    點擊中央「開轉」按鈕，或直接點擊轉盤開始！
+                </p>
+            </div>
+        </section>
+
+        <!-- 右側：自訂菜單與歷史紀錄 (佔 5 欄) -->
+        <aside class="lg:col-span-5 flex flex-col gap-6">
+            
+            <!-- 自訂美食選項面板 -->
+            <div class="bg-white/85 backdrop-blur-md rounded-3xl p-5 sm:p-6 border border-white shadow-xl shadow-orange-900/5">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="flex items-center gap-2">
+                        <span class="text-xl">🍜</span>
+                        <h2 class="text-lg font-extrabold text-stone-800">轉盤菜單</h2>
+                        <span id="itemCountBadge" class="px-2.5 py-0.5 text-xs font-bold bg-orange-100 text-orange-700 rounded-full">0 項</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <button id="resetDefaultBtn" class="px-2.5 py-1.5 text-xs font-bold text-amber-700 bg-amber-100/80 hover:bg-amber-200/80 rounded-xl transition active:scale-95" title="恢復目前分類預設">
+                            恢復預設
+                        </button>
+                        <button id="clearAllBtn" class="px-2.5 py-1.5 text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-xl transition active:scale-95" title="清空所有選項">
+                            清空
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 新增美食表單 -->
+                <form id="addFoodForm" class="flex gap-2 mb-4">
+                    <input 
+                        type="text" 
+                        id="foodInput" 
+                        maxlength="16"
+                        placeholder="輸入想吃的美食 (如：麻辣燙)..." 
+                        class="flex-1 px-4 py-2.5 rounded-2xl bg-stone-50 border border-stone-200 focus:outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-200 text-sm font-medium transition"
+                    >
+                    <button 
+                        type="submit" 
+                        class="px-4 py-2.5 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm shadow-sm shadow-orange-200 transition active:scale-95 whitespace-nowrap"
+                    >
+                        + 新增
+                    </button>
+                </form>
+
+                <!-- 提示訊息框 (取代 alert) -->
+                <div id="toastMessage" class="hidden mb-3 px-3.5 py-2 rounded-xl text-xs font-bold text-center transition-all"></div>
+
+                <!-- 選項清單容器 -->
+                <div id="foodListContainer" class="max-h-[260px] overflow-y-auto pr-1 flex flex-wrap gap-2">
+                    <!-- 由 JS 動態生成標籤 -->
+                </div>
+            </div>
+
+            <!-- 歷史轉盤紀錄面板 -->
+            <div class="bg-white/85 backdrop-blur-md rounded-3xl p-5 sm:p-6 border border-white shadow-xl shadow-orange-900/5">
+                <div class="flex items-center justify-between mb-3">
+                    <div class="flex items-center gap-2">
+                        <span class="text-xl">📜</span>
+                        <h2 class="text-lg font-extrabold text-stone-800">最近轉出紀錄</h2>
+                    </div>
+                    <button id="clearHistoryBtn" class="text-xs font-bold text-stone-400 hover:text-stone-600 transition">
+                        清除紀錄
+                    </button>
+                </div>
+
+                <div id="historyContainer" class="space-y-2 max-h-[180px] overflow-y-auto pr-1">
+                    <p class="text-xs text-stone-400 text-center py-4">還沒有紀錄喔，快來轉出今天的第一餐吧！</p>
+                </div>
+            </div>
+
+        </aside>
+    </main>
+
+    <!-- 結果揭曉 Modal 彈窗 -->
+    <div id="resultModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-stone-900/50 backdrop-blur-sm">
+        <div class="modal-animate w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 text-center shadow-2xl border-4 border-orange-200 relative overflow-hidden">
+            <!-- 頂部裝飾彩帶背景 -->
+            <div class="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-orange-400 via-amber-400 to-rose-400"></div>
+            
+            <div class="inline-flex items-center justify-center w-20 h-20 rounded-full bg-orange-100 text-5xl mb-4 shadow-inner animate-bounce">
+                🎉
+            </div>
+            
+            <p class="text-sm font-bold text-orange-500 tracking-wider uppercase mb-1">命運的安排就是它！</p>
+            <h3 id="winnerText" class="text-3xl sm:text-4xl font-black text-stone-800 my-3 py-3 px-4 bg-amber-50 rounded-2xl border border-amber-200/80 break-words">
+                牛肉麵
+            </h3>
+            <p class="text-xs sm:text-sm text-stone-500 mb-6">別再猶豫了，現在就出發去享用美食吧！</p>
+
+            <!-- 操作按鈕群 -->
+            <div class="flex flex-col sm:flex-row gap-3">
+                <button id="spinAgainBtn" class="flex-1 py-3 px-4 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-extrabold text-base shadow-lg shadow-orange-200 transition active:scale-95">
+                    🔄 再轉一次
+                </button>
+                <button id="removeWinnerBtn" class="flex-1 py-3 px-4 rounded-2xl bg-stone-100 hover:bg-rose-50 text-stone-600 hover:text-rose-600 font-bold text-sm border border-stone-200 hover:border-rose-200 transition active:scale-95">
+                    🙅 不想吃，移除此項
+                </button>
+            </div>
+
+            <button id="closeModalBtn" class="mt-4 text-xs font-bold text-stone-400 hover:text-stone-600 underline underline-offset-4">
+                就決定吃這個了（關閉視窗）
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ==========================================
+         * 1. 預設美食資料庫與色彩配置
+         * ==========================================
+         */
+        const PRESET_CATEGORIES = {
+            all: {
+                name: '🍱 全部美食',
+                items: [
+                    '牛肉麵', '日式拉麵', '滷肉飯', '水餃鍋貼', 
+                    '韓式炸雞', '義大利麵', '暖心火鍋', '健康餐盒', 
+                    '迴轉壽司', '麥當勞速食', '台式便當', '泰式料理'
+                ]
+            },
+            quick: {
+                name: '⚡ 快速解決',
+                items: [
+                    '滷肉飯', '水餃鍋貼', '麥當勞速食', '便利商店', 
+                    '涼麵味噌湯', '乾麵黑白切', '鐵板燒', '咖哩飯'
+                ]
+            },
+            feast: {
+                name: '🍻 聚餐大餐',
+                items: [
+                    '暖心火鍋', '日式燒肉', '韓式烤肉', '美式漢堡', 
+                    '港式飲茶', '義式餐酒館', '泰式料理', '居酒屋串燒'
+                ]
+            },
+            healthy: {
+                name: '🥗 健康輕食',
+                items: [
+                    '水煮健康餐盒', '夏威夷拌飯 Poke', '舒肥雞胸沙拉', 
+                    '越南河粉', '潛艇堡 Subway', '清湯涮涮鍋', '日式蕎麥麵'
+                ]
+            }
+        };
+
+        // 溫暖活潑、高對比且充滿食慾的轉盤扇形配色
+        const WHEEL_COLORS = [
+            '#FF6B6B', // 番茄紅
+            '#FF9F43', // 柳橙橘
+            '#FECA57', // 蛋黃黃
+            '#1DD1A1', // 酪梨綠
+            '#48DBFB', //蘇打藍
+            '#FF793F', // 柿子橘
+            '#FFB142', // 蜂蜜金
+            '#2ED573', // 蔬菜綠
+            '#FF5252', // 草莓紅
+            '#706FD3', // 芋頭紫
+            '#34ACE0', // 海洋藍
+            '#FF9FF3'  // 蜜桃粉
+        ];
+
+        /**
+         * ==========================================
+         * 2. Web Audio API 音效合成器 (無需外部音檔)
+         * ==========================================
+         */
+        class SoundEffects {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioContext();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            // 指針撥動清脆滴答聲
+            playTick() {
+                if (this.muted) return;
+                try {
+                    this.init();
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    
+                    osc.type = 'triangle';
+                    // 音高快速下降模擬木頭/塑膠撥片聲
+                    osc.frequency.setValueAtTime(750, this.ctx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(180, this.ctx.currentTime + 0.045);
+
+                    gain.gain.setValueAtTime(0.22, this.ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.045);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+
+                    osc.start();
+                    osc.stop(this.ctx.currentTime + 0.05);
+                } catch (e) {
+                    // 忽略自動播放限制錯誤
+                }
+            }
+
+            // 中獎歡呼和弦音效
+            playWin() {
+                if (this.muted) return;
+                try {
+                    this.init();
+                    const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6 大三和弦琶音
+                    notes.forEach((freq, idx) => {
+                        const osc = this.ctx.createOscillator();
+                        const gain = this.ctx.createGain();
+                        const startTime = this.ctx.currentTime + idx * 0.08;
+
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(freq, startTime);
+
+                        gain.gain.setValueAtTime(0.001, startTime);
+                        gain.gain.linearRampToValueAtTime(0.2, startTime + 0.03);
+                        gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.45);
+
+                        osc.connect(gain);
+                        gain.connect(this.ctx.destination);
+
+                        osc.start(startTime);
+                        osc.stop(startTime + 0.48);
+                    });
+                } catch (e) {}
+            }
+        }
+
+        const soundFX = new SoundEffects();
+
+        /**
+         * ==========================================
+         * 3. 應用程式狀態管理
+         * ==========================================
+         */
+        let currentCategory = 'all';
+        let foodItems = [...PRESET_CATEGORIES.all.items];
+        let historyRecords = [];
+        
+        // 轉盤物理運動狀態
+        let currentAngle = 0;          // 目前旋轉角度 (弧度)
+        let angularVelocity = 0;       // 角速度
+        let isSpinning = false;        // 是否正在旋轉
+        let lastSliceIndex = -1;       // 上一次指針所在的扇形索引 (用於觸發滴答聲)
+        let currentWinner = null;      // 目前抽中的項目
+        let animationFrameId = null;
+
+        // DOM 元素參照
+        const canvas = document.getElementById('wheelCanvas');
+        const ctx = canvas.getContext('2d');
+        const spinBtn = document.getElementById('spinBtn');
+        const wheelPointer = document.getElementById('wheelPointer');
+        const wheelStatusText = document.getElementById('wheelStatusText');
+        const presetContainer = document.getElementById('presetContainer');
+        const foodListContainer = document.getElementById('foodListContainer');
+        const itemCountBadge = document.getElementById('itemCountBadge');
+        const addFoodForm = document.getElementById('addFoodForm');
+        const foodInput = document.getElementById('foodInput');
+        const toastMessage = document.getElementById('toastMessage');
+        const historyContainer = document.getElementById('historyContainer');
+        const soundToggleBtn = document.getElementById('soundToggleBtn');
+        const soundIcon = document.getElementById('soundIcon');
+        const soundText = document.getElementById('soundText');
+
+        // Modal 元素
+        const resultModal = document.getElementById('resultModal');
+        const winnerText = document.getElementById('winnerText');
+        const spinAgainBtn = document.getElementById('spinAgainBtn');
+        const removeWinnerBtn = document.getElementById('removeWinnerBtn');
+        const closeModalBtn = document.getElementById('closeModalBtn');
+
+        /**
+         * ==========================================
+         * 4. LocalStorage 儲存與載入
+         * ==========================================
+         */
+        function saveToStorage() {
+            try {
+                localStorage.setItem('whatToEat_items', JSON.stringify(foodItems));
+                localStorage.setItem('whatToEat_category', currentCategory);
+                localStorage.setItem('whatToEat_history', JSON.stringify(historyRecords));
+            } catch (e) {}
+        }
+
+        function loadFromStorage() {
+            try {
+                const savedItems = localStorage.getItem('whatToEat_items');
+                const savedCategory = localStorage.getItem('whatToEat_category');
+                const savedHistory = localStorage.getItem('whatToEat_history');
+
+                if (savedCategory && PRESET_CATEGORIES[savedCategory]) {
+                    currentCategory = savedCategory;
+                }
+                if (savedItems) {
+                    const parsed = JSON.parse(savedItems);
+                    if (Array.isArray(parsed)) foodItems = parsed;
+                }
+                if (savedHistory) {
+                    const parsedHist = JSON.parse(savedHistory);
+                    if (Array.isArray(parsedHist)) historyRecords = parsedHist;
+                }
+            } catch (e) {}
+        }
+
+        /**
+         * ==========================================
+         * 5. Canvas 高解析度自適應與轉盤繪製
+         * ==========================================
+         */
+        function resizeCanvas() {
+            const container = document.getElementById('wheelWrapper');
+            const size = container.clientWidth;
+            const dpr = window.devicePixelRatio || 1;
+            
+            canvas.width = size * dpr;
+            canvas.height = size * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            drawWheel();
+        }
+
+        function drawWheel() {
+            const container = document.getElementById('wheelWrapper');
+            const size = container.clientWidth;
+            const centerX = size / 2;
+            const centerY = size / 2;
+            const outerRadius = size / 2 - 8;
+
+            ctx.clearRect(0, 0, size, size);
+
+            // 繪製外圈裝飾框
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, outerRadius + 5, 0, Math.PI * 2);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fill();
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = '#FED7AA';
+            ctx.stroke();
+            ctx.restore();
+
+            const count = foodItems.length;
+
+            // 若沒有任何選項時的空狀態畫面
+            if (count === 0) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, outerRadius, 0, Math.PI * 2);
+                ctx.fillStyle = '#F5F5F4';
+                ctx.fill();
+                ctx.fillStyle = '#A8A29E';
+                ctx.font = 'bold 16px "Noto Sans TC", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('請先在右側新增美食選項', centerX, centerY - 45);
+                ctx.restore();
+                return;
+            }
+
+            const arcSize = (Math.PI * 2) / count;
+
+            for (let i = 0; i < count; i++) {
+                const startAngle = currentAngle + i * arcSize;
+                const endAngle = startAngle + arcSize;
+                const color = WHEEL_COLORS[i % WHEEL_COLORS.length];
+
+                // 1. 繪製扇形區塊
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(centerX, centerY);
+                ctx.arc(centerX, centerY, outerRadius, startAngle, endAngle);
+                ctx.closePath();
+                ctx.fillStyle = color;
+                ctx.fill();
+
+                // 扇形分隔白線
+                ctx.lineWidth = 2.5;
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+                ctx.stroke();
+                ctx.restore();
+
+                // 2. 繪製放射狀美食文字
+                ctx.save();
+                ctx.translate(centerX, centerY);
+                ctx.rotate(startAngle + arcSize / 2);
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'middle';
+                
+                // 根據選項數量動態調整字體大小
+                let fontSize = size < 360 ? 14 : 16;
+                if (count > 12) fontSize -= 2;
+                if (count > 16) fontSize -= 2;
+                
+                ctx.font = `900 ${fontSize}px "Noto Sans TC", sans-serif`;
+                ctx.fillStyle = '#FFFFFF';
+                
+                // 文字微陰影增加可讀性
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
+                ctx.shadowBlur = 4;
+                ctx.shadowOffsetX = 1;
+                ctx.shadowOffsetY = 1;
+
+                const textRadius = outerRadius - 22;
+                let label = foodItems[i];
+                if (label.length > 8) {
+                    label = label.substring(0, 7) + '…';
+                }
+                ctx.fillText(label, textRadius, 0);
+                ctx.restore();
+            }
+
+            // 3. 繪製外圈裝飾小燈泡點點
+            for (let i = 0; i < count; i++) {
+                const dotAngle = currentAngle + i * arcSize;
+                const dotX = centerX + Math.cos(dotAngle) * (outerRadius - 6);
+                const dotY = centerY + Math.sin(dotAngle) * (outerRadius - 6);
+
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(dotX, dotY, 3, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        /**
+         * ==========================================
+         * 6. 物理減速旋轉與中獎判定邏輯
+         * ==========================================
+         */
+        function getPointerIndex() {
+            const count = foodItems.length;
+            if (count === 0) return -1;
+            const arcSize = (Math.PI * 2) / count;
+            // 指針位於正上方，即 1.5 * Math.PI (270度)
+            const pointerAngle = (Math.PI * 1.5 - (currentAngle % (Math.PI * 2)) + Math.PI * 4) % (Math.PI * 2);
+            return Math.floor(pointerAngle / arcSize) % count;
+        }
+
+        function triggerPointerTick() {
+            wheelPointer.classList.remove('pointer-tick');
+            void wheelPointer.offsetWidth; // 強制 reflow 重新觸發動畫
+            wheelPointer.classList.add('pointer-tick');
+            soundFX.playTick();
+        }
+
+        function startSpin() {
+            if (isSpinning) return;
+            if (foodItems.length < 2) {
+                showToast('請至少保留 2 個美食選項才能轉動喔！', 'error');
+                return;
+            }
+
+            soundFX.init();
+            isSpinning = true;
+            spinBtn.disabled = true;
+            wheelStatusText.textContent = '命運轉動中，祝你好運... 🍀';
+
+            // 給予隨機初始高速角速度 (弧度/幀)
+            angularVelocity = 0.38 + Math.random() * 0.25;
+            lastSliceIndex = getPointerIndex();
+
+            function animateSpin() {
+                currentAngle = (currentAngle + angularVelocity) % (Math.PI * 2);
+
+                // 檢查指針是否跨過新的扇形邊界
+                const currentSlice = getPointerIndex();
+                if (currentSlice !== lastSliceIndex) {
+                    triggerPointerTick();
+                    lastSliceIndex = currentSlice;
+                }
+
+                // 物理摩擦力減速 (越慢時摩擦力略增使停止更自然)
+                const friction = angularVelocity > 0.05 ? 0.986 : 0.978;
+                angularVelocity *= friction;
+
+                drawWheel();
+
+                if (angularVelocity > 0.0015) {
+                    animationFrameId = requestAnimationFrame(animateSpin);
+                } else {
+                    // 轉盤完全停止
+                    angularVelocity = 0;
+                    isSpinning = false;
+                    spinBtn.disabled = false;
+                    
+                    const winIdx = getPointerIndex();
+                    handleSpinResult(foodItems[winIdx]);
+                }
+            }
+
+            animationFrameId = requestAnimationFrame(animateSpin);
+        }
+
+        function handleSpinResult(winner) {
+            currentWinner = winner;
+            wheelStatusText.innerHTML = `剛剛轉出了：<span class="font-black text-orange-600">${winner}</span>！`;
+            
+            // 播放勝利音效與彩帶
+            soundFX.playWin();
+            fireConfetti();
+
+            // 寫入歷史紀錄
+            const now = new Date();
+            const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+            historyRecords.unshift({ food: winner, time: timeStr });
+            if (historyRecords.length > 15) historyRecords.pop();
+            saveToStorage();
+            renderHistory();
+
+            // 顯示結果彈窗
+            winnerText.textContent = winner;
+            resultModal.classList.remove('hidden');
+            resultModal.classList.add('flex');
+        }
+
+        function fireConfetti() {
+            if (typeof confetti === 'function') {
+                confetti({
+                    particleCount: 80,
+                    spread: 70,
+                    origin: { y: 0.6 },
+                    colors: ['#FF6B6B', '#FF9F43', '#FECA57', '#1DD1A1', '#48DBFB']
+                });
+            }
+        }
+
+        /**
+         * ==========================================
+         * 7. UI 渲染與互動事件處理
+         * ==========================================
+         */
+        function showToast(msg, type = 'info') {
+            toastMessage.textContent = msg;
+            toastMessage.className = `mb-3 px-3.5 py-2 rounded-xl text-xs font-bold text-center transition-all ${
+                type === 'error' 
+                    ? 'bg-rose-100 text-rose-700 border border-rose-200' 
+                    : 'bg-emerald-100 text-emerald-700 border border-emerald-200'
+            }`;
+            toastMessage.classList.remove('hidden');
+            
+            clearTimeout(toastMessage._timer);
+            toastMessage._timer = setTimeout(() => {
+                toastMessage.classList.add('hidden');
+            }, 2400);
+        }
+
+        function renderPresets() {
+            presetContainer.innerHTML = '';
+            Object.entries(PRESET_CATEGORIES).forEach(([key, data]) => {
+                const isActive = currentCategory === key;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.textContent = data.name;
+                btn.className = isActive
+                    ? 'px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-extrabold bg-orange-500 text-white shadow-md shadow-orange-200 transition active:scale-95'
+                    : 'px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold bg-orange-50/90 hover:bg-orange-100 text-stone-600 border border-orange-200/60 transition active:scale-95';
+                
+                btn.addEventListener('click', () => {
+                    if (isSpinning) return;
+                    currentCategory = key;
+                    foodItems = [...data.items];
+                    saveToStorage();
+                    renderPresets();
+                    renderFoodList();
+                    drawWheel();
+                    showToast(`已切換至「${data.name}」菜單！`);
+                });
+
+                presetContainer.appendChild(btn);
+            });
+        }
+
+        function renderFoodList() {
+            itemCountBadge.textContent = `${foodItems.length} 項`;
+            foodListContainer.innerHTML = '';
+
+            if (foodItems.length === 0) {
+                foodListContainer.innerHTML = `
+                    <div class="w-full text-center py-6 text-xs text-stone-400">
+                        目前菜單空空如也，快在上方輸入想吃的食物吧！
+                    </div>
+                `;
+                return;
+            }
+
+            foodItems.forEach((item, index) => {
+                const dotColor = WHEEL_COLORS[index % WHEEL_COLORS.length];
+                const tag = document.createElement('div');
+                tag.className = 'group flex items-center gap-2 pl-3 pr-2 py-1.5 rounded-2xl bg-stone-50 hover:bg-orange-50 border border-stone-200/80 hover:border-orange-300 text-sm font-bold text-stone-700 transition';
+                
+                tag.innerHTML = `
+                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${dotColor};"></span>
+                    <span>${escapeHtml(item)}</span>
+                    <button type="button" class="w-5 h-5 rounded-full flex items-center justify-center text-stone-400 hover:text-white hover:bg-rose-500 transition text-xs" title="刪除此項">
+                        ✕
+                    </button>
+                `;
+
+                tag.querySelector('button').addEventListener('click', () => {
+                    if (isSpinning) return;
+                    foodItems.splice(index, 1);
+                    saveToStorage();
+                    renderFoodList();
+                    drawWheel();
+                });
+
+                foodListContainer.appendChild(tag);
+            });
+        }
+
+        function renderHistory() {
+            if (historyRecords.length === 0) {
+                historyContainer.innerHTML = `<p class="text-xs text-stone-400 text-center py-4">還沒有紀錄喔，快來轉出今天的第一餐吧！</p>`;
+                return;
+            }
+
+            historyContainer.innerHTML = '';
+            historyRecords.forEach((rec, idx) => {
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between px-3.5 py-2 rounded-2xl bg-stone-50/90 border border-stone-100 text-sm';
+                row.innerHTML = `
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-5 h-5 rounded-full bg-orange-100 text-orange-600 font-black text-xs flex items-center justify-center">
+                            ${idx + 1}
+                        </span>
+                        <span class="font-bold text-stone-700">${escapeHtml(rec.food)}</span>
+                    </div>
+                    <span class="text-xs font-medium text-stone-400">${rec.time}</span>
+                `;
+                historyContainer.appendChild(row);
+            });
+        }
+
+        // 防止 XSS 的簡易轉義函式
+        function escapeHtml(str) {
+            return str.replace(/[&<>"']/g, match => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[match]));
+        }
+
+        /**
+         * ==========================================
+         * 8. 事件監聽綁定
+         * ==========================================
+         */
+        // 點擊轉盤按鈕或畫布開始旋轉
+        spinBtn.addEventListener('click', startSpin);
+        canvas.addEventListener('click', startSpin);
+
+        // 新增美食表單
+        addFoodForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            if (isSpinning) return;
+
+            const val = foodInput.value.trim();
+            if (!val) {
+                showToast('請輸入美食名稱！', 'error');
+                return;
+            }
+            if (foodItems.includes(val)) {
+                showToast('這個美食已經在轉盤裡囉！', 'error');
+                return;
+            }
+            if (foodItems.length >= 24) {
+                showToast('轉盤最多容納 24 個選項，先刪掉一些吧！', 'error');
+                return;
+            }
+
+            foodItems.push(val);
+            foodInput.value = '';
+            saveToStorage();
+            renderFoodList();
+            drawWheel();
+            showToast(`已加入「${val}」！`);
+        });
+
+        // 恢復預設按鈕
+        document.getElementById('resetDefaultBtn').addEventListener('click', () => {
+            if (isSpinning) return;
+            foodItems = [...PRESET_CATEGORIES[currentCategory].items];
+            saveToStorage();
+            renderFoodList();
+            drawWheel();
+            showToast('已恢復預設美食清單！');
+        });
+
+        // 清空按鈕
+        document.getElementById('clearAllBtn').addEventListener('click', () => {
+            if (isSpinning) return;
+            foodItems = [];
+            saveToStorage();
+            renderFoodList();
+            drawWheel();
+            showToast('已清空所有選項');
+        });
+
+        // 清除歷史紀錄
+        document.getElementById('clearHistoryBtn').addEventListener('click', () => {
+            historyRecords = [];
+            saveToStorage();
+            renderHistory();
+        });
+
+        // 音效開關切換
+        soundToggleBtn.addEventListener('click', () => {
+            soundFX.muted = !soundFX.muted;
+            if (soundFX.muted) {
+                soundIcon.textContent = '🔇';
+                soundText.textContent = '音效靜音';
+            } else {
+                soundIcon.textContent = '🔊';
+                soundText.textContent = '音效開啟';
+                soundFX.playTick();
+            }
+        });
+
+        // 彈窗按鈕：再轉一次
+        spinAgainBtn.addEventListener('click', () => {
+            closeModal();
+            setTimeout(startSpin, 150);
+        });
+
+        // 彈窗按鈕：移除此項並重轉
+        removeWinnerBtn.addEventListener('click', () => {
+            if (currentWinner) {
+                const idx = foodItems.indexOf(currentWinner);
+                if (idx !== -1) {
+                    foodItems.splice(idx, 1);
+                    saveToStorage();
+                    renderFoodList();
+                    drawWheel();
+                    showToast(`已移除「${currentWinner}」`);
+                }
+            }
+            closeModal();
+        });
+
+        // 關閉結果彈窗
+        function closeModal() {
+            resultModal.classList.add('hidden');
+            resultModal.classList.remove('flex');
+        }
+        closeModalBtn.addEventListener('click', closeModal);
+        resultModal.addEventListener('click', (e) => {
+            if (e.target === resultModal) closeModal();
+        });
+
+        // 視窗大小改變時重新繪製高畫質轉盤
+        window.addEventListener('resize', resizeCanvas);
+
+        // 初始化應用程式
+        window.addEventListener('DOMContentLoaded', () => {
+            loadFromStorage();
+            renderPresets();
+            renderFoodList();
+            renderHistory();
+            resizeCanvas();
+        });
+    </script>
+</body>
+</html>
